@@ -20,6 +20,8 @@ import couponRoutes from "./routes/couponRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
 import settlementRoutes from "./routes/settlementRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
+import uploadRoutes from "./routes/uploadRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 import { verifyToken } from "./middleware/authMiddleware.js";
 import { findUserById } from "./repositories/userRepository.js";
 import { findOrderById } from "./repositories/orderRepository.js";
@@ -107,6 +109,7 @@ app.use("/api", createRateLimiter({
   max: 1000,
   message: "Too many requests. Please try again later."
 }));
+app.use("/api/uploads", uploadRoutes);
 app.use(express.json({ limit: "100kb" }));
 app.use(sanitizeRequest);
 app.use((req, res, next) => {
@@ -203,6 +206,7 @@ app.use("/api/coupons", couponRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/settlements", settlementRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // Health check
 app.get("/api/health", (req, res) => {

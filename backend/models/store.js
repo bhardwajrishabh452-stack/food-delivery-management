@@ -10,6 +10,7 @@ export const db = {
   coupons: [],
   deliveries: [],
   settlements: [],
+  notifications: [],
   restaurantTransactions: [],
   menuTransactions: [],
   cartTransactions: [],
@@ -38,6 +39,7 @@ export const seedDatabase = () => {
   db.coupons = [];
   db.deliveries = [];
   db.settlements = [];
+  db.notifications = [];
   db.restaurantTransactions = [];
   db.menuTransactions = [];
   db.cartTransactions = [];

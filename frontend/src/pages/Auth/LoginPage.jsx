@@ -26,7 +26,7 @@ export const LoginPage = () => {
       if (isCustomerDestination) navigate(returnTo);
       else if (user.role === "restaurant") navigate("/restaurant-panel");
       else if (user.role === "rider") navigate("/delivery-panel");
-      else if (user.role === "admin") navigate("/admin-panel");
+      else if (user.role === "admin") navigate("/admin/dashboard");
       else navigate("/");
     } catch (err) {
       setError(err.message || "Invalid credentials");
@@ -121,8 +121,11 @@ export const LoginPage = () => {
             Create an account
           </Link>
         </div>
-        <p style={{ textAlign: "center", marginTop: "12px", color: "var(--gray-500)", fontSize: "0.78rem" }}>
-          Administrator accounts are provisioned securely by the platform owner.
+        <p style={{ textAlign: "center", marginTop: "12px", color: "var(--gray-500)", fontSize: "0.8rem" }}>
+          Platform Administrator?{" "}
+          <Link to="/admin/login" style={{ color: "#065f46", fontWeight: 700 }}>
+            Sign in at Admin Portal
+          </Link>
         </p>
       </div>
     </div>

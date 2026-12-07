@@ -1,5 +1,28 @@
 import mongoose from "mongoose";
 
+const documentMetaSchema = new mongoose.Schema(
+  {
+    documentId: String,
+    fileName: String,
+    mimeType: String,
+    size: Number,
+    uploadedAt: Date
+  },
+  { _id: false }
+);
+
+const approvalHistorySchema = new mongoose.Schema(
+  {
+    action: { type: String, required: true },
+    status: { type: String, required: true },
+    reason: { type: String, default: null },
+    adminId: { type: String, default: null },
+    adminName: { type: String, default: null },
+    timestamp: { type: Date, default: Date.now }
+  },
+  { _id: false }
+);
+
 const restaurantSchema = new mongoose.Schema(
   {
     ownerId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
@@ -19,6 +42,19 @@ const restaurantSchema = new mongoose.Schema(
         return this.ownerId === null || this.ownerId === undefined;
       }
     },
+    status: {
+      type: String,
+      enum: ["pending", "approved", "rejected", "suspended"],
+      default() {
+        return this.ownerId === null || this.ownerId === undefined ? "approved" : "pending";
+      }
+    },
+    rejectionReason: { type: String, default: null },
+    documents: {
+      businessLicense: documentMetaSchema,
+      restaurantPhoto: documentMetaSchema
+    },
+    approvalHistory: [approvalHistorySchema],
     featured: { type: Boolean, default: false },
     image: { type: String },
     address: {

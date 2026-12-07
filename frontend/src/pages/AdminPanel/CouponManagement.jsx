@@ -1,12 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
 import { api } from "../../services/api";
+import { AdminLayout } from "../../components/Admin/AdminLayout";
 import { PageFeedback, PageLoading } from "../../components/PageFeedback";
-import {
-  Tag,
-  Plus,
-  ArrowLeft
-} from "lucide-react";
+import { Plus } from "lucide-react";
 
 export const CouponManagement = () => {
   const [coupons, setCoupons] = useState([]);
@@ -93,43 +89,20 @@ export const CouponManagement = () => {
     coupon.validUntil && new Date(coupon.validUntil) < new Date()
   ).length;
 
-  if (loading) return <PageLoading label="Loading coupons..." />;
-
   return (
-    <div style={{ maxWidth: "980px", margin: "0 auto", paddingBottom: "60px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "28px" }}>
-        <div>
-          <Link
-            to="/admin-panel"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              color: "var(--gray-600)",
-              fontSize: "0.85rem",
-              fontWeight: 600,
-              marginBottom: "8px"
-            }}
-          >
-            <ArrowLeft size={16} /> Back to Admin Terminal
-          </Link>
-          <h1 style={{ fontSize: "1.85rem", fontWeight: 800, color: "var(--dark)" }}>
-            Promotion &amp; Discount Coupons
-          </h1>
-          <div style={{ color: "var(--gray-500)", fontSize: "0.85rem" }}>
-            Configure promotional marketing codes, discount caps, and minimum basket requirements.
-          </div>
-        </div>
-
+    <AdminLayout
+      title="Promotion & Discount Coupons"
+      subtitle="Configure promotional marketing codes, discount caps, and minimum basket requirements."
+      actions={
         <button
           onClick={() => setShowAddModal(true)}
           disabled={creating}
-          className="btn btn-primary"
-          style={{ borderRadius: "10px" }}
+          className="btn btn-primary btn-sm"
         >
-          <Plus size={16} /> Create Coupon
+          <Plus size={14} /> Create Coupon
         </button>
-      </div>
+      }
+    >
 
       <PageFeedback message={error} />
       <PageFeedback message={notice} type="success" />
@@ -335,6 +308,7 @@ export const CouponManagement = () => {
           </div>
         </div>
       )}
-    </div>
+      {loading && coupons.length === 0 ? <PageLoading label="Loading coupons..." /> : null}
+    </AdminLayout>
   );
 };

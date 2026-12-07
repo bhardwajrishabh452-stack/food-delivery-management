@@ -57,6 +57,39 @@ export const api = {
       }).then(handleResponse)
   },
 
+  uploads: {
+    verification: async (file) => {
+      const response = await fetch(`${API_BASE}/uploads/verification`, {
+        method: "POST",
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          "X-File-Name": encodeURIComponent(file.name || "document")
+        },
+        body: file
+      });
+      return handleResponse(response);
+    }
+  },
+
+  notifications: {
+    getAll: () =>
+      fetch(`${API_BASE}/notifications`, {
+        headers: getAuthHeaders()
+      }).then(handleResponse),
+
+    markRead: (id) =>
+      fetch(`${API_BASE}/notifications/${id}/read`, {
+        method: "PATCH",
+        headers: getAuthHeaders()
+      }).then(handleResponse),
+
+    markAllRead: () =>
+      fetch(`${API_BASE}/notifications/read-all`, {
+        method: "PATCH",
+        headers: getAuthHeaders()
+      }).then(handleResponse)
+  },
+
   cart: {
     recordTransaction: (snapshot) =>
       fetch(`${API_BASE}/cart/transactions`, {
@@ -265,6 +298,112 @@ export const api = {
   },
 
   admin: {
+    login: (credentials) =>
+      fetch(`${API_BASE}/admin/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(credentials)
+      }).then(handleResponse),
+
+    getStats: () =>
+      fetch(`${API_BASE}/admin/stats`, {
+        headers: getAuthHeaders()
+      }).then(handleResponse),
+
+    getRestaurants: (params = {}) => {
+      const query = new URLSearchParams(params).toString();
+      return fetch(`${API_BASE}/admin/restaurants${query ? `?${query}` : ""}`, {
+        headers: getAuthHeaders()
+      }).then(handleResponse);
+    },
+
+    getPendingRestaurants: () =>
+      fetch(`${API_BASE}/admin/restaurants/pending`, {
+        headers: getAuthHeaders()
+      }).then(handleResponse),
+
+    approveRestaurant: (id) =>
+      fetch(`${API_BASE}/admin/restaurants/${id}/approve`, {
+        method: "PATCH",
+        headers: getAuthHeaders()
+      }).then(handleResponse),
+
+    rejectRestaurant: (id, reason) =>
+      fetch(`${API_BASE}/admin/restaurants/${id}/reject`, {
+        method: "PATCH",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ reason })
+      }).then(handleResponse),
+
+    getRiders: (params = {}) => {
+      const query = new URLSearchParams(params).toString();
+      return fetch(`${API_BASE}/admin/riders${query ? `?${query}` : ""}`, {
+        headers: getAuthHeaders()
+      }).then(handleResponse);
+    },
+
+    getPendingRiders: () =>
+      fetch(`${API_BASE}/admin/riders/pending`, {
+        headers: getAuthHeaders()
+      }).then(handleResponse),
+
+    approveRider: (id) =>
+      fetch(`${API_BASE}/admin/riders/${id}/approve`, {
+        method: "PATCH",
+        headers: getAuthHeaders()
+      }).then(handleResponse),
+
+    rejectRider: (id, reason) =>
+      fetch(`${API_BASE}/admin/riders/${id}/reject`, {
+        method: "PATCH",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ reason })
+      }).then(handleResponse),
+
+    suspendRider: (id, suspended = true, reason = "") =>
+      fetch(`${API_BASE}/admin/riders/${id}/suspend`, {
+        method: "PATCH",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ suspended, reason })
+      }).then(handleResponse),
+
+    getCustomers: (params = {}) => {
+      const query = new URLSearchParams(params).toString();
+      return fetch(`${API_BASE}/admin/customers${query ? `?${query}` : ""}`, {
+        headers: getAuthHeaders()
+      }).then(handleResponse);
+    },
+
+    getOrders: (params = {}) => {
+      const query = new URLSearchParams(params).toString();
+      return fetch(`${API_BASE}/admin/orders${query ? `?${query}` : ""}`, {
+        headers: getAuthHeaders()
+      }).then(handleResponse);
+    },
+
+    fetchDocumentBlobUrl: async (documentId) => {
+      const response = await fetch(`${API_BASE}/admin/documents/${encodeURIComponent(documentId)}`, {
+        headers: {
+          Authorization: getAuthHeaders().Authorization || ""
+        }
+      });
+      if (!response.ok) {
+        let message = "Unable to load verification document";
+        try {
+          const data = await response.json();
+          if (data?.message) message = data.message;
+        } catch {
+          // ignore non-json errors
+        }
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      return {
+        blobUrl: URL.createObjectURL(blob),
+        mimeType: blob.type || response.headers.get("Content-Type") || "application/octet-stream"
+      };
+    },
+
     getAccounts: () =>
       fetch(`${API_BASE}/admin/accounts`, {
         headers: getAuthHeaders()
@@ -277,11 +416,11 @@ export const api = {
         body: JSON.stringify({ isActive })
       }).then(handleResponse),
 
-    setAccountApproval: (id, isApproved) =>
+    setAccountApproval: (id, isApproved, reason = "") =>
       fetch(`${API_BASE}/admin/accounts/${id}/approval`, {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ isApproved })
+        body: JSON.stringify({ isApproved, ...(reason ? { reason } : {}) })
       }).then(handleResponse)
   }
 };

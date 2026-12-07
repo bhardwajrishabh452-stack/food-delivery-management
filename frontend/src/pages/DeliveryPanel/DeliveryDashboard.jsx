@@ -5,6 +5,7 @@ import { useAuth } from "../../context/AuthContext";
 import { LiveMap } from "../../components/LiveMap";
 import { OrderStatusBadge } from "../../components/OrderStatusBadge";
 import { PageFeedback, PageLoading } from "../../components/PageFeedback";
+import { UserNotificationsBanner } from "../../components/UserNotificationsBanner";
 import {
   Bike,
   Navigation,
@@ -212,7 +213,8 @@ export const DeliveryDashboard = () => {
           </div>
         </div>
 
-        <PageFeedback message={dashboardError} />
+        <UserNotificationsBanner />
+      <PageFeedback message={dashboardError} />
         <PageFeedback message={notice} type="success" />
 
         {/* Online / Offline switch */}

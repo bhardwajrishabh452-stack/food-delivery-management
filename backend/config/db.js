@@ -11,6 +11,7 @@ import { Order } from "../models/Order.js";
 import { Coupon } from "../models/Coupon.js";
 import { DeliveryAssignment } from "../models/DeliveryAssignment.js";
 import { Settlement } from "../models/Settlement.js";
+import { Notification } from "../models/Notification.js";
 import { featureTransactionModels } from "../models/FeatureTransaction.js";
 import { removeSensitiveTimelineEntries } from "../security/orderTimeline.js";
 
@@ -24,6 +25,7 @@ const persistenceModels = {
   coupons: Coupon,
   deliveries: DeliveryAssignment,
   settlements: Settlement,
+  notifications: Notification,
   ...featureTransactionModels
 };
 
@@ -235,8 +237,13 @@ export const migrateLegacyDemoData = async () => {
   const legacySampleOrderIds = new Set(["65f000000000000000000001"]);
   const legacyDeliveryIds = new Set(["65a000000000000000000001"]);
   const legacySettlementIds = new Set(["658000000000000000000001"]);
+  const configuredAdminEmail = process.env.PLATFORM_ADMIN_EMAIL?.trim().toLowerCase() || "";
   const demoUsers = db.users.filter((user) =>
-    user.isDemo === true || legacyDemoEmails.has(user.email?.toLowerCase())
+    user.isDemo === true ||
+    (
+      legacyDemoEmails.has(user.email?.toLowerCase()) &&
+      !(user.role === "admin" && configuredAdminEmail && user.email?.toLowerCase() === configuredAdminEmail)
+    )
   );
   const demoUserIds = new Set([
     ...legacyDemoUserIds,

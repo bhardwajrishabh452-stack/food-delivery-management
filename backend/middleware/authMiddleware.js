@@ -15,10 +15,15 @@ const getJwtSecret = () => {
 
 export const safeUser = (user) => {
   const { password, ...publicProfile } = user;
-  if (user.role === "rider") publicProfile.isApproved = user.isApproved === true;
+  if (user.role === "rider") {
+    publicProfile.isApproved = user.isApproved === true && (!user.status || user.status === "approved");
+    publicProfile.status = user.status || (user.isActive === false ? "suspended" : publicProfile.isApproved ? "approved" : "pending");
+  }
   if (user.role === "restaurant") {
     const restaurant = findRestaurantById(user.restaurantId);
     publicProfile.isApproved = user.isApproved === true && isRestaurantApproved(restaurant);
+    publicProfile.status = restaurant?.status || user.status || (user.isActive === false ? "suspended" : publicProfile.isApproved ? "approved" : "pending");
+    publicProfile.rejectionReason = restaurant?.rejectionReason || user.rejectionReason || null;
   }
   return publicProfile;
 };
@@ -77,18 +82,22 @@ export const requireRole = (...roles) => {
         message: `Forbidden: Access requires one of [${roles.join(", ")}] roles. Current role: ${req.user?.role || "guest"}`
       });
     }
-    if (req.user.role === "rider" && req.user.isApproved !== true) {
+    if (req.user.role === "rider" && (req.user.isApproved !== true || (req.user.status && req.user.status !== "approved"))) {
       return res.status(403).json({
         success: false,
-        message: "Delivery rider account is awaiting platform approval"
+        message: req.user.status === "rejected"
+          ? "Delivery rider registration was rejected"
+          : "Delivery rider account is awaiting platform approval"
       });
     }
     if (req.user.role === "restaurant") {
       const restaurant = findRestaurantById(req.user.restaurantId);
-      if (!isRestaurantApproved(restaurant) || req.user.isApproved !== true) {
+      if (!isRestaurantApproved(restaurant) || req.user.isApproved !== true || (req.user.status && req.user.status !== "approved")) {
         return res.status(403).json({
           success: false,
-          message: "Restaurant account is awaiting platform approval"
+          message: restaurant?.status === "rejected" || req.user.status === "rejected"
+            ? "Restaurant registration was rejected"
+            : "Restaurant account is awaiting platform approval"
         });
       }
     }

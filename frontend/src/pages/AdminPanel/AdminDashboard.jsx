@@ -1,340 +1,463 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api";
-import { useAuth } from "../../context/AuthContext";
+import { AdminLayout, ApplicationStatusBadge } from "../../components/Admin/AdminLayout";
+import { DonutBreakdownChart, HorizontalBarChart } from "../../components/Admin/AdminCharts";
+import { ConfirmActionModal } from "../../components/Admin/ConfirmActionModal";
 import { OrderStatusBadge } from "../../components/OrderStatusBadge";
 import { PageFeedback, PageLoading } from "../../components/PageFeedback";
 import {
-  ShieldCheck,
-  DollarSign,
-  ShoppingBag,
   Store,
-  Tag,
-  ArrowRight,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  Bike,
+  Users,
+  ShoppingBag,
+  DollarSign,
   RefreshCw,
-  Users
+  ArrowRight
 } from "lucide-react";
 
 export const AdminDashboard = () => {
-  const { user } = useAuth();
-  const [orders, setOrders] = useState([]);
-  const [settlementData, setSettlementData] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [pendingRestaurants, setPendingRestaurants] = useState([]);
+  const [pendingRiders, setPendingRiders] = useState([]);
+  const [recentOrders, setRecentOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedStatus, setSelectedStatus] = useState("ALL");
-  const [paymentStatus, setPaymentStatus] = useState("ALL");
-  const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [modalAction, setModalAction] = useState(null);
 
-  const fetchData = async (showLoader = false) => {
+  const loadDashboard = async (showSpinner = false) => {
     try {
-      if (showLoader) setLoading(true);
+      if (showSpinner) setLoading(true);
       setError("");
-      const [ordersRes, settRes] = await Promise.all([
-        api.orders.getAll(),
-        api.settlements.getOverview()
+      const [statsRes, restRes, riderRes, ordersRes] = await Promise.all([
+        api.admin.getStats(),
+        api.admin.getPendingRestaurants(),
+        api.admin.getPendingRiders(),
+        api.admin.getOrders()
       ]);
 
-      if (ordersRes.success) setOrders(ordersRes.data);
-      if (settRes.success) setSettlementData(settRes.data);
+      if (statsRes.success) setStats(statsRes.data);
+      if (restRes.success) setPendingRestaurants(restRes.data || []);
+      if (riderRes.success) setPendingRiders(riderRes.data || []);
+      if (ordersRes.success) setRecentOrders((ordersRes.data || []).slice(0, 6));
     } catch (err) {
-      setError(err.message || "Unable to load platform dashboard data.");
+      setError(err.message || "Unable to load admin dashboard metrics.");
     } finally {
-      if (showLoader) setLoading(false);
+      if (showSpinner) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData(true);
-    const interval = setInterval(() => fetchData(), 10000);
-    return () => clearInterval(interval);
+    loadDashboard(true);
   }, []);
 
-  const filteredOrders = orders.filter((order) => {
-    const active = !["DELIVERED", "CANCELLED"].includes(order.status);
-    const unassigned = !order.riderId && !order.riderName && active;
-    const matchesStatus = selectedStatus === "ALL" ||
-      (selectedStatus === "ACTIVE" && active) ||
-      (selectedStatus === "UNASSIGNED" && unassigned) ||
-      order.status === selectedStatus;
-    const matchesPayment = paymentStatus === "ALL" ||
-      (paymentStatus === "COD" ? order.payment?.method === "COD" : order.payment?.status === paymentStatus);
-    const query = search.trim().toLowerCase();
-    const matchesSearch = !query || [
-      order.orderNumber,
-      order.customerName,
-      order.restaurantName,
-      order.riderName
-    ].some((value) => String(value || "").toLowerCase().includes(query));
-    return matchesStatus && matchesPayment && matchesSearch;
-  });
-  const activeOrders = orders.filter((order) =>
-    !["DELIVERED", "CANCELLED"].includes(order.status)
-  ).length;
-  const deliveredOrders = orders.filter((order) => order.status === "DELIVERED").length;
-  const unassignedOrders = orders.filter((order) =>
-    !order.riderId && !order.riderName && !["DELIVERED", "CANCELLED"].includes(order.status)
-  ).length;
-
-  if (loading) return <PageLoading label="Loading platform dashboards..." />;
-
-  const summary = settlementData?.summary || {
-    totalGMV: 0,
-    totalPlatformCommission: 0,
-    restaurantNetPayouts: 0
+  const handleConfirmAction = async (reason) => {
+    if (!modalAction) return;
+    try {
+      setSaving(true);
+      setError("");
+      setNotice("");
+      const { kind, mode, item } = modalAction;
+      if (kind === "restaurant") {
+        if (mode === "approve") {
+          const res = await api.admin.approveRestaurant(item._id);
+          setNotice(res.message || `${item.name} approved.`);
+        } else {
+          const res = await api.admin.rejectRestaurant(item._id, reason);
+          setNotice(res.message || `${item.name} rejected.`);
+        }
+      } else if (kind === "rider") {
+        if (mode === "approve") {
+          const res = await api.admin.approveRider(item._id);
+          setNotice(res.message || `${item.name} approved.`);
+        } else {
+          const res = await api.admin.rejectRider(item._id, reason);
+          setNotice(res.message || `${item.name} rejected.`);
+        }
+      }
+      setModalAction(null);
+      await loadDashboard(false);
+    } catch (err) {
+      setError(err.message || "Unable to complete approval action.");
+    } finally {
+      setSaving(false);
+    }
   };
 
+  const kpiCards = stats
+    ? [
+        {
+          label: "Total Restaurants",
+          value: stats.totalRestaurants,
+          sub: "All registered kitchens",
+          icon: Store,
+          color: "#065f46",
+          to: "/admin/restaurants"
+        },
+        {
+          label: "Pending Restaurants",
+          value: stats.pendingRestaurants,
+          sub: "Awaiting verification",
+          icon: Clock,
+          color: "#d97706",
+          to: "/admin/restaurants/approvals"
+        },
+        {
+          label: "Approved Restaurants",
+          value: stats.approvedRestaurants,
+          sub: "Live on customer storefront",
+          icon: CheckCircle2,
+          color: "#15803d",
+          to: "/admin/restaurants"
+        },
+        {
+          label: "Rejected Restaurants",
+          value: stats.rejectedRestaurants,
+          sub: "Declined applications",
+          icon: XCircle,
+          color: "#dc2626",
+          to: "/admin/restaurants"
+        },
+        {
+          label: "Total Delivery Riders",
+          value: stats.totalRiders,
+          sub: "Registered fleet partners",
+          icon: Bike,
+          color: "#065f46",
+          to: "/admin/riders"
+        },
+        {
+          label: "Pending Rider Approvals",
+          value: stats.pendingRiders,
+          sub: "Awaiting ID & license review",
+          icon: Clock,
+          color: "#d97706",
+          to: "/admin/riders/approvals"
+        },
+        {
+          label: "Approved Riders",
+          value: stats.approvedRiders,
+          sub: "Eligible for order dispatch",
+          icon: CheckCircle2,
+          color: "#15803d",
+          to: "/admin/riders"
+        },
+        {
+          label: "Rejected Riders",
+          value: stats.rejectedRiders,
+          sub: `${stats.suspendedRiders || 0} suspended`,
+          icon: XCircle,
+          color: "#dc2626",
+          to: "/admin/riders"
+        },
+        {
+          label: "Total Customers",
+          value: stats.totalCustomers,
+          sub: "Registered ordering users",
+          icon: Users,
+          color: "#0f766e",
+          to: "/admin/customers"
+        },
+        {
+          label: "Total Orders",
+          value: stats.totalOrders,
+          sub: `${stats.activeOrders || 0} active · ${stats.deliveredOrders || 0} delivered`,
+          icon: ShoppingBag,
+          color: "#065f46",
+          to: "/admin/orders"
+        },
+        {
+          label: "Total Revenue",
+          value: `₹${stats.totalRevenue}`,
+          sub: `Platform commission: ₹${stats.platformCommission}`,
+          icon: DollarSign,
+          color: "#047857",
+          to: "/admin/payments"
+        }
+      ]
+    : [];
+
   return (
-    <div style={{ paddingBottom: "60px" }}>
-      {/* Header */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "16px",
-          marginBottom: "28px"
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-          <div
-            style={{
-              width: "48px",
-              height: "48px",
-              borderRadius: "12px",
-              background: "#e0e7ff",
-              color: "#4338ca",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center"
-            }}
-          >
-            <ShieldCheck size={28} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--dark)" }}>
-              FDS Enterprise Administration
-            </h1>
-            <div style={{ color: "var(--gray-500)", fontSize: "0.85rem" }}>
-              Logged in as <b>{user?.name || "Platform administrator"}</b> &bull; Global platform metrics, order dispatch supervision, and commission settlement engine.
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <Link to="/admin-panel/settlements" className="btn btn-primary btn-sm">
-            <DollarSign size={14} /> Settlements Ledger
-          </Link>
-          <Link to="/admin-panel/coupons" className="btn btn-outline btn-sm">
-            <Tag size={14} /> Coupons Manager
-          </Link>
-          <Link to="/admin-panel/restaurants" className="btn btn-outline btn-sm">
-            <Store size={14} /> Restaurants
-          </Link>
-          <Link to="/admin-panel/accounts" className="btn btn-outline btn-sm">
-            <Users size={14} /> Accounts &amp; Approvals
-          </Link>
-          <Link to="/admin-panel/menus" className="btn btn-outline btn-sm">
-            <ShoppingBag size={14} /> Menus
-          </Link>
-          <Link to="/admin-panel/payments" className="btn btn-outline btn-sm">
-            <DollarSign size={14} /> Payments
-          </Link>
-          <button onClick={() => fetchData(true)} disabled={loading} className="btn btn-dark btn-sm">
-            <RefreshCw size={14} /> {loading ? "Refreshing..." : "Refresh"}
-          </button>
-        </div>
-      </div>
-
+    <AdminLayout
+      title="Platform Operations Dashboard"
+      subtitle="Centralized overview of restaurant onboarding, rider fleet verification, orders, and revenue."
+      actions={
+        <button type="button" className="btn btn-dark btn-sm" onClick={() => loadDashboard(true)} disabled={loading}>
+          <RefreshCw size={14} /> {loading ? "Refreshing..." : "Refresh"}
+        </button>
+      }
+    >
       <PageFeedback message={error} />
+      <PageFeedback message={notice} type="success" />
 
-      <div className="responsive-card-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "14px", marginBottom: "24px" }}>
-        {[
-          ["ALL", "Total Orders", orders.length],
-          ["ACTIVE", "Active Orders", activeOrders],
-          ["DELIVERED", "Delivered", deliveredOrders],
-          ["UNASSIGNED", "Awaiting Rider", unassignedOrders]
-        ].map(([filter, label, count]) => (
-          <button
-            key={filter}
-            type="button"
-            className="card"
-            aria-pressed={selectedStatus === filter}
-            onClick={() => setSelectedStatus(filter)}
-            style={{ padding: "16px", textAlign: "left", borderColor: selectedStatus === filter ? "var(--primary)" : undefined }}
-          >
-            <div>{label}</div><strong>{count}</strong>
-          </button>
-        ))}
-      </div>
+      {loading && !stats ? (
+        <PageLoading label="Loading platform dashboard statistics..." />
+      ) : (
+        <>
+          {/* 11 KPI Cards */}
+          <section aria-label="Dashboard statistics" className="admin-kpi-grid">
+            {kpiCards.map((card) => {
+              const Icon = card.icon;
+              return (
+                <Link key={card.label} to={card.to} className="admin-kpi-card card-hover">
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span className="admin-kpi-label">{card.label}</span>
+                    <Icon size={18} color={card.color} />
+                  </div>
+                  <div className="admin-kpi-value" style={{ color: card.color }}>
+                    {card.value}
+                  </div>
+                  <div className="admin-kpi-sub">{card.sub}</div>
+                </Link>
+              );
+            })}
+          </section>
 
-      {/* KPI Stats */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: "18px",
-          marginBottom: "36px"
-        }}
-      >
-        <div className="card" style={{ padding: "20px" }}>
-          <div style={{ fontSize: "0.78rem", color: "var(--gray-500)", fontWeight: 700, textTransform: "uppercase" }}>
-            Gross Platform Volume (GMV)
-          </div>
-          <div style={{ fontSize: "2rem", fontWeight: 800, color: "var(--dark)", margin: "4px 0" }}>
-            ₹{summary.totalGMV}
-          </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--gray-400)" }}>Total food sales + tax + delivery</div>
-        </div>
-
-        <div className="card" style={{ padding: "20px" }}>
-          <div style={{ fontSize: "0.78rem", color: "var(--gray-500)", fontWeight: 700, textTransform: "uppercase" }}>
-            Platform Commission Earned
-          </div>
-          <div style={{ fontSize: "2rem", fontWeight: 800, color: "#15803d", margin: "4px 0" }}>
-            ₹{summary.totalPlatformCommission}
-          </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--gray-400)" }}>Based on restaurant commission settings</div>
-        </div>
-
-        <div className="card" style={{ padding: "20px" }}>
-          <div style={{ fontSize: "0.78rem", color: "var(--gray-500)", fontWeight: 700, textTransform: "uppercase" }}>
-            Total Food Orders
-          </div>
-          <div style={{ fontSize: "2rem", fontWeight: 800, color: "var(--primary)", margin: "4px 0" }}>
-            {orders.length}
-          </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--gray-400)" }}>Across all active kitchens</div>
-        </div>
-
-        <div className="card" style={{ padding: "20px" }}>
-          <div style={{ fontSize: "0.78rem", color: "var(--gray-500)", fontWeight: 700, textTransform: "uppercase" }}>
-            Restaurant Net Payable
-          </div>
-          <div style={{ fontSize: "2rem", fontWeight: 800, color: "#d97706", margin: "4px 0" }}>
-            ₹{summary.restaurantNetPayouts}
-          </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--gray-400)" }}>Ready for settlement payout</div>
-        </div>
-      </div>
-
-      {/* Live Orders Monitor */}
-      <div className="card" style={{ padding: "24px", marginBottom: "32px" }}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "16px",
-            marginBottom: "20px"
-          }}
-        >
-          <div>
-            <h3 style={{ fontSize: "1.2rem", fontWeight: 800, color: "var(--dark)" }}>
-              Platform Live Orders Feed
-            </h3>
-            <div style={{ fontSize: "0.825rem", color: "var(--gray-500)" }}>
-              Orders refresh automatically every 10 seconds with current fulfillment and payment status.
-            </div>
-          </div>
-
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-            <label htmlFor="admin-order-search" style={{ fontSize: "0.85rem", color: "var(--gray-500)", fontWeight: 600 }}>Search</label>
-            <input
-              id="admin-order-search"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Order, customer, restaurant, rider"
-              style={{ maxWidth: "260px", padding: "7px 10px", border: "1px solid var(--gray-300)", borderRadius: "8px" }}
-            />
-            <label htmlFor="admin-order-status" style={{ fontSize: "0.85rem", color: "var(--gray-500)", fontWeight: 600 }}>Status</label>
-            <select
-              id="admin-order-status"
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              style={{
-                padding: "6px 12px",
-                borderRadius: "8px",
-                border: "1px solid var(--gray-300)",
-                fontSize: "0.85rem"
-              }}
+          {/* Analytics Charts */}
+          {stats?.charts && (
+            <section
+              aria-label="Analytics charts"
+              style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "18px" }}
             >
-              <option value="ALL">All Statuses ({orders.length})</option>
-              <option value="ACTIVE">Active</option>
-              <option value="UNASSIGNED">Awaiting Rider</option>
-              <option value="PLACED">Placed</option>
-              <option value="CONFIRMED">Confirmed</option>
-              <option value="PREPARING">Preparing</option>
-              <option value="READY_FOR_PICKUP">Ready for Pickup</option>
-              <option value="OUT_FOR_DELIVERY">Out for Delivery</option>
-              <option value="DELIVERED">Delivered</option>
-              <option value="CANCELLED">Cancelled</option>
-            </select>
-            <label htmlFor="admin-payment-status" style={{ fontSize: "0.85rem", color: "var(--gray-500)", fontWeight: 600 }}>Payment</label>
-            <select id="admin-payment-status" value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value)}>
-              <option value="ALL">All payments</option>
-              <option value="COMPLETED">Completed</option>
-              <option value="PENDING">Pending</option>
-              <option value="FAILED">Failed</option>
-              <option value="COD">Cash on delivery</option>
-            </select>
-          </div>
-        </div>
+              <DonutBreakdownChart
+                title="Restaurant Onboarding Status"
+                subtitle="Approval pipeline across all registered restaurants"
+                items={stats.charts.restaurantBreakdown}
+              />
+              <DonutBreakdownChart
+                title="Delivery Rider Fleet Status"
+                subtitle="Verification & active standing across registered riders"
+                items={stats.charts.riderBreakdown}
+              />
+              <HorizontalBarChart
+                title="Order Lifecycle Distribution"
+                subtitle="Live order volume by current fulfillment status"
+                items={stats.charts.orderBreakdown.map((entry) => ({
+                  ...entry,
+                  color:
+                    entry.label === "DELIVERED"
+                      ? "#10b981"
+                      : entry.label === "CANCELLED"
+                        ? "#ef4444"
+                        : "#065f46"
+                }))}
+              />
+            </section>
+          )}
 
-        {/* Orders Table */}
-        <div className="responsive-table">
-          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-            <thead>
-              <tr style={{ background: "var(--gray-50)", borderBottom: "1px solid var(--gray-200)", fontSize: "0.8rem", color: "var(--gray-500)", textTransform: "uppercase" }}>
-                <th style={{ padding: "12px 16px" }}>Order</th>
-                <th style={{ padding: "12px 16px" }}>Customer</th>
-                <th style={{ padding: "12px 16px" }}>Restaurant</th>
-                <th style={{ padding: "12px 16px" }}>Rider</th>
-                <th style={{ padding: "12px 16px" }}>Total</th>
-                <th style={{ padding: "12px 16px" }}>Payment</th>
-                <th style={{ padding: "12px 16px" }}>Status</th>
-                <th style={{ padding: "12px 16px", textAlign: "right" }}>Live Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredOrders.map((o) => (
-                <tr key={o._id} style={{ borderBottom: "1px solid var(--gray-100)", fontSize: "0.875rem" }}>
-                  <td style={{ padding: "12px 16px", fontWeight: 700, color: "var(--dark)" }}>
-                    #{o.orderNumber}
-                  </td>
-                  <td style={{ padding: "12px 16px" }}>{o.customerName}</td>
-                  <td style={{ padding: "12px 16px", color: "var(--gray-700)" }}>{o.restaurantName}</td>
-                  <td style={{ padding: "12px 16px", color: "var(--gray-700)" }}>
-                    {o.riderName || <span style={{ color: "var(--gray-400)" }}>Awaiting Rider</span>}
-                  </td>
-                  <td style={{ padding: "12px 16px", fontWeight: 700 }}>₹{o.pricing?.total}</td>
-                  <td style={{ padding: "12px 16px" }}>
-                    {o.payment?.method || "—"}<br />
-                    <small>{o.payment?.status || "—"}</small>
-                  </td>
-                  <td style={{ padding: "12px 16px" }}>
-                    <OrderStatusBadge status={o.status} />
-                  </td>
-                  <td style={{ padding: "12px 16px", textAlign: "right" }}>
-                    <Link to={`/track/${o._id}`} className="btn btn-outline btn-sm" style={{ padding: "4px 8px" }}>
-                      Track Live <ArrowRight size={12} />
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-              {filteredOrders.length === 0 && (
-                <tr>
-                  <td colSpan="8" style={{ padding: "28px", textAlign: "center", color: "var(--gray-500)" }}>
-                    No orders match the selected search and filters.
-                  </td>
-                </tr>
+          {/* Pending Approvals Quick Queues */}
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "18px" }}>
+            <div className="card" style={{ padding: "20px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                <div>
+                  <h2 style={{ fontSize: "1.05rem", fontWeight: 800, color: "#064e3b" }}>
+                    Pending Restaurant Approvals ({pendingRestaurants.length})
+                  </h2>
+                  <p style={{ fontSize: "0.8rem", color: "var(--gray-500)" }}>
+                    Verify details before kitchens go live.
+                  </p>
+                </div>
+                <Link to="/admin/restaurants/approvals" className="btn btn-outline btn-sm">
+                  View All <ArrowRight size={13} />
+                </Link>
+              </div>
+
+              {pendingRestaurants.length === 0 ? (
+                <div style={{ padding: "20px", textAlign: "center", color: "var(--gray-500)", fontSize: "0.875rem", background: "var(--gray-50)", borderRadius: "10px" }}>
+                  No pending restaurant registrations right now.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {pendingRestaurants.slice(0, 4).map((rest) => (
+                    <div
+                      key={rest._id}
+                      style={{
+                        padding: "12px",
+                        borderRadius: "10px",
+                        border: "1px solid var(--gray-200)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px"
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, color: "var(--dark)" }}>{rest.name}</div>
+                        <div style={{ fontSize: "0.78rem", color: "var(--gray-500)" }}>
+                          {rest.ownerName} &bull; {rest.address?.city}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                        <ApplicationStatusBadge status={rest.status} />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setModalAction({ kind: "restaurant", mode: "approve", item: rest })}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ color: "#dc2626", borderColor: "#fecaca" }}
+                          onClick={() => setModalAction({ kind: "restaurant", mode: "reject", item: rest })}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+            </div>
+
+            <div className="card" style={{ padding: "20px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                <div>
+                  <h2 style={{ fontSize: "1.05rem", fontWeight: 800, color: "#064e3b" }}>
+                    Pending Rider Approvals ({pendingRiders.length})
+                  </h2>
+                  <p style={{ fontSize: "0.8rem", color: "var(--gray-500)" }}>
+                    Review license &amp; identity verification.
+                  </p>
+                </div>
+                <Link to="/admin/riders/approvals" className="btn btn-outline btn-sm">
+                  View All <ArrowRight size={13} />
+                </Link>
+              </div>
+
+              {pendingRiders.length === 0 ? (
+                <div style={{ padding: "20px", textAlign: "center", color: "var(--gray-500)", fontSize: "0.875rem", background: "var(--gray-50)", borderRadius: "10px" }}>
+                  No pending rider registrations right now.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {pendingRiders.slice(0, 4).map((rider) => (
+                    <div
+                      key={rider._id}
+                      style={{
+                        padding: "12px",
+                        borderRadius: "10px",
+                        border: "1px solid var(--gray-200)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px"
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, color: "var(--dark)" }}>{rider.name}</div>
+                        <div style={{ fontSize: "0.78rem", color: "var(--gray-500)" }}>
+                          {rider.vehicleDetails?.type || "Rider"} &bull; {rider.vehicleDetails?.number || "N/A"}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                        <ApplicationStatusBadge status={rider.status} />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setModalAction({ kind: "rider", mode: "approve", item: rider })}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ color: "#dc2626", borderColor: "#fecaca" }}
+                          onClick={() => setModalAction({ kind: "rider", mode: "reject", item: rider })}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Recent Platform Orders */}
+          <section className="card" style={{ overflow: "hidden" }}>
+            <div style={{ padding: "18px 20px", borderBottom: "1px solid var(--gray-200)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <h2 style={{ fontSize: "1.05rem", fontWeight: 800, color: "#064e3b" }}>Recent Orders</h2>
+                <p style={{ fontSize: "0.8rem", color: "var(--gray-500)" }}>Latest customer transactions across FDS</p>
+              </div>
+              <Link to="/admin/orders" className="btn btn-outline btn-sm">
+                Manage Orders <ArrowRight size={13} />
+              </Link>
+            </div>
+
+            <div className="responsive-table">
+              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                <thead>
+                  <tr style={{ background: "var(--gray-50)", borderBottom: "1px solid var(--gray-200)", fontSize: "0.78rem", color: "var(--gray-500)", textTransform: "uppercase" }}>
+                    <th style={{ padding: "12px 16px" }}>Order</th>
+                    <th style={{ padding: "12px 16px" }}>Customer</th>
+                    <th style={{ padding: "12px 16px" }}>Restaurant</th>
+                    <th style={{ padding: "12px 16px" }}>Total</th>
+                    <th style={{ padding: "12px 16px" }}>Status</th>
+                    <th style={{ padding: "12px 16px", textAlign: "right" }}>Track</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentOrders.map((order) => (
+                    <tr key={order._id} style={{ borderBottom: "1px solid var(--gray-100)", fontSize: "0.875rem" }}>
+                      <td style={{ padding: "12px 16px", fontWeight: 700 }}>#{order.orderNumber}</td>
+                      <td style={{ padding: "12px 16px" }}>{order.customerName}</td>
+                      <td style={{ padding: "12px 16px" }}>{order.restaurantName}</td>
+                      <td style={{ padding: "12px 16px", fontWeight: 700 }}>₹{order.pricing?.total}</td>
+                      <td style={{ padding: "12px 16px" }}>
+                        <OrderStatusBadge status={order.status} />
+                      </td>
+                      <td style={{ padding: "12px 16px", textAlign: "right" }}>
+                        <Link to={`/track/${order._id}`} className="btn btn-outline btn-sm">
+                          Track <ArrowRight size={12} />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                  {recentOrders.length === 0 && (
+                    <tr>
+                      <td colSpan="6" style={{ padding: "24px", textAlign: "center", color: "var(--gray-500)" }}>
+                        No orders have been placed yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      <ConfirmActionModal
+        open={Boolean(modalAction)}
+        title={
+          modalAction?.mode === "approve"
+            ? `Approve ${modalAction?.kind === "restaurant" ? "Restaurant" : "Delivery Rider"}`
+            : `Reject ${modalAction?.kind === "restaurant" ? "Restaurant" : "Delivery Rider"}`
+        }
+        description={
+          modalAction?.mode === "approve"
+            ? `Confirm approval for "${modalAction?.item?.name}"? They will receive an instant notification and gain live platform access.`
+            : `Please provide a rejection reason for "${modalAction?.item?.name}". This reason will be sent to the applicant.`
+        }
+        confirmLabel={modalAction?.mode === "approve" ? "Confirm Approval" : "Confirm Rejection"}
+        confirmVariant={modalAction?.mode === "approve" ? "primary" : "danger"}
+        requireReason={modalAction?.mode === "reject"}
+        reasonLabel={modalAction?.mode === "reject" ? "Rejection Reason" : ""}
+        submitting={saving}
+        onConfirm={handleConfirmAction}
+        onCancel={() => setModalAction(null)}
+      />
+    </AdminLayout>
   );
 };

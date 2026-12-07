@@ -73,6 +73,7 @@ export const Footer = () => (
           <FooterLink to="/register">Partner With Us</FooterLink>
           <FooterLink to="/restaurant-panel">Restaurant Dashboard</FooterLink>
           <FooterLink to="/register">Delivery Partners</FooterLink>
+          <FooterLink to="/admin/login">Admin Portal</FooterLink>
         </section>
 
         <section className="fds-footer-column" aria-labelledby="footer-learn">

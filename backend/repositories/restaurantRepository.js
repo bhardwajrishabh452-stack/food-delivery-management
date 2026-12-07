@@ -6,6 +6,7 @@ export const listRestaurants = () => clone(db.restaurants);
 export const isRestaurantApproved = (restaurant) =>
   Boolean(
     restaurant &&
+    (!restaurant.status || restaurant.status === "approved") &&
     (
       restaurant.isApproved === true ||
       (

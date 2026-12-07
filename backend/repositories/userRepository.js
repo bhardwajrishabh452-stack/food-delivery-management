@@ -12,8 +12,10 @@ export const findUserByEmail = (email) =>
 export const listAvailableRiders = () =>
   clone(db.users.filter((user) =>
     user.role === "rider" &&
+    user.isActive !== false &&
     user.isAvailable !== false &&
-    user.isApproved === true
+    user.isApproved === true &&
+    (!user.status || user.status === "approved")
   ));
 
 export const createUser = (user) => {

@@ -23,7 +23,7 @@ export const Navbar = () => {
     : role === "rider"
       ? "/delivery-panel"
       : role === "admin"
-        ? "/admin-panel"
+        ? "/admin/dashboard"
         : "/";
   const showCustomerLinks = !user || role === "customer";
 
@@ -176,18 +176,18 @@ export const Navbar = () => {
 
           {role === "admin" && (
             <Link
-              to="/admin-panel"
+              to="/admin/dashboard"
               style={{
                 display: "flex",
                 alignItems: "center",
                 gap: "6px",
                 fontSize: "0.925rem",
                 fontWeight: 600,
-                color: "#6366f1"
+                color: "#065f46"
               }}
             >
               <ShieldCheck size={18} />
-              <span>Admin & Settlements</span>
+              <span>Admin Portal</span>
             </Link>
           )}
         </nav>

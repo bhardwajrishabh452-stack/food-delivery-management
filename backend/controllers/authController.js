@@ -1,14 +1,30 @@
 import { generateToken, safeUser } from "../middleware/authMiddleware.js";
 import { createRestaurant } from "../repositories/restaurantRepository.js";
-import { createUser, findUserByEmail, updateUserById } from "../repositories/userRepository.js";
+import { createUser, findUserByEmail, listUsers, updateUserById } from "../repositories/userRepository.js";
+import { createNotification } from "../repositories/notificationRepository.js";
 import { createId, runInMemoryTransaction } from "../repositories/unitOfWork.js";
 import { hashPassword, passwordNeedsRehash, verifyPassword } from "../security/passwords.js";
 import { logSecurityEvent } from "../middleware/securityEvents.js";
+import { isValidDocumentId } from "./uploadController.js";
 
 const isValidPhone = (value) => {
   if (typeof value !== "string" || !/^\+?[0-9\s().-]{7,32}$/.test(value.trim())) return false;
   const digitCount = value.replace(/\D/g, "").length;
   return digitCount >= 7 && digitCount <= 15;
+};
+
+const normalizeDocumentMeta = (doc) => {
+  if (!doc) return undefined;
+  if (typeof doc !== "object" || Array.isArray(doc) || !isValidDocumentId(doc.documentId)) {
+    throw Object.assign(new Error("Invalid verification document reference"), { status: 400 });
+  }
+  return {
+    documentId: doc.documentId,
+    fileName: typeof doc.fileName === "string" ? doc.fileName.slice(0, 120) : doc.documentId,
+    mimeType: typeof doc.mimeType === "string" ? doc.mimeType.slice(0, 64) : "application/octet-stream",
+    size: Number.isFinite(Number(doc.size)) ? Number(doc.size) : 0,
+    uploadedAt: doc.uploadedAt || new Date().toISOString()
+  };
 };
 
 // @desc    Register new user
@@ -24,9 +40,17 @@ export const register = async (req, res) => {
       restaurantName,
       restaurantStreet,
       restaurantCity,
+      cuisine,
+      tagline,
       vehicleType,
       vehicleNumber,
-      vehicleModel
+      vehicleModel,
+      drivingLicenseNumber,
+      emergencyContact,
+      address,
+      addressStreet,
+      addressCity,
+      documents
     } = req.body;
 
     if (
@@ -81,10 +105,32 @@ export const register = async (req, res) => {
         typeof vehicleNumber !== "string" ||
         !vehicleNumber.trim() ||
         vehicleNumber.trim().length > 24 ||
-        (vehicleModel !== undefined && (typeof vehicleModel !== "string" || vehicleModel.trim().length > 80))
+        (vehicleModel !== undefined && (typeof vehicleModel !== "string" || vehicleModel.trim().length > 80)) ||
+        (drivingLicenseNumber !== undefined && (typeof drivingLicenseNumber !== "string" || drivingLicenseNumber.trim().length > 40)) ||
+        (emergencyContact !== undefined && emergencyContact !== "" && !isValidPhone(emergencyContact))
       )
     ) {
-      return res.status(400).json({ success: false, message: "Provide valid rider vehicle details" });
+      return res.status(400).json({ success: false, message: "Provide valid rider vehicle and verification details" });
+    }
+
+    let sanitizedRestaurantDocs;
+    let sanitizedRiderDocs;
+    try {
+      if (role === "restaurant" && documents && typeof documents === "object") {
+        sanitizedRestaurantDocs = {
+          ...(documents.businessLicense && { businessLicense: normalizeDocumentMeta(documents.businessLicense) }),
+          ...(documents.restaurantPhoto && { restaurantPhoto: normalizeDocumentMeta(documents.restaurantPhoto) })
+        };
+      }
+      if (role === "rider" && documents && typeof documents === "object") {
+        sanitizedRiderDocs = {
+          ...(documents.profilePhoto && { profilePhoto: normalizeDocumentMeta(documents.profilePhoto) }),
+          ...(documents.drivingLicense && { drivingLicense: normalizeDocumentMeta(documents.drivingLicense) }),
+          ...(documents.identityDocument && { identityDocument: normalizeDocumentMeta(documents.identityDocument) })
+        };
+      }
+    } catch (docError) {
+      return res.status(docError.status || 400).json({ success: false, message: docError.message });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -93,19 +139,28 @@ export const register = async (req, res) => {
       return res.status(409).json({ success: false, message: "User with this email already exists" });
     }
 
+    const now = new Date().toISOString();
     const userId = createId();
     let restaurantId = null;
     let newRestaurant = null;
 
-    // If registering as a restaurant partner, create their restaurant profile
+    // If registering as a restaurant partner, create their restaurant profile in pending status
     if (role === "restaurant") {
       restaurantId = createId();
+      const parsedCuisines = Array.isArray(cuisine)
+        ? cuisine.map((c) => String(c).trim()).filter(Boolean).slice(0, 6)
+        : typeof cuisine === "string" && cuisine.trim()
+          ? cuisine.split(",").map((c) => c.trim()).filter(Boolean).slice(0, 6)
+          : ["Multi-Cuisine"];
+
       newRestaurant = {
         _id: restaurantId,
         ownerId: userId,
         name: restaurantName.trim(),
-        tagline: "Freshly prepared gourmet dishes",
-        cuisine: ["Multi-Cuisine"],
+        tagline: typeof tagline === "string" && tagline.trim()
+          ? tagline.trim().slice(0, 200)
+          : "Freshly prepared gourmet dishes",
+        cuisine: parsedCuisines.length > 0 ? parsedCuisines : ["Multi-Cuisine"],
         rating: 0,
         reviewCount: 0,
         deliveryTimeMinutes: 30,
@@ -114,14 +169,37 @@ export const register = async (req, res) => {
         commissionRate: 15,
         isOpen: false,
         isApproved: false,
+        status: "pending",
+        rejectionReason: null,
+        ...(sanitizedRestaurantDocs && Object.keys(sanitizedRestaurantDocs).length > 0 && {
+          documents: sanitizedRestaurantDocs
+        }),
+        approvalHistory: [
+          {
+            action: "submitted",
+            status: "pending",
+            reason: null,
+            adminId: null,
+            adminName: null,
+            timestamp: now
+          }
+        ],
         featured: false,
         image: "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&auto=format&fit=crop&q=80",
         address: {
           street: restaurantStreet.trim(),
           city: restaurantCity.trim()
-        }
+        },
+        createdAt: now
       };
     }
+
+    const riderStreet = typeof address === "object" && address?.street
+      ? String(address.street).trim().slice(0, 160)
+      : typeof addressStreet === "string" ? addressStreet.trim().slice(0, 160) : "";
+    const riderCity = typeof address === "object" && address?.city
+      ? String(address.city).trim().slice(0, 80)
+      : typeof addressCity === "string" ? addressCity.trim().slice(0, 80) : "";
 
     const newUser = {
       _id: userId,
@@ -131,23 +209,85 @@ export const register = async (req, res) => {
       role,
       isActive: true,
       isApproved: role === "customer",
+      status: role === "customer" ? "approved" : "pending",
+      rejectionReason: null,
       phone: hasPhone ? phone.trim() : null,
       restaurantId,
       ...(role === "rider" && {
         isAvailable: false,
+        drivingLicenseNumber: drivingLicenseNumber?.trim() || "",
+        emergencyContact: emergencyContact?.trim() || "",
+        ...( (riderStreet || riderCity) && {
+          address: { street: riderStreet, city: riderCity }
+        }),
+        ...(sanitizedRiderDocs && Object.keys(sanitizedRiderDocs).length > 0 && {
+          documents: sanitizedRiderDocs
+        }),
+        approvalHistory: [
+          {
+            action: "submitted",
+            status: "pending",
+            reason: null,
+            adminId: null,
+            adminName: null,
+            timestamp: now
+          }
+        ],
         vehicleDetails: {
           type: vehicleType,
           number: vehicleNumber.trim(),
           model: vehicleModel?.trim() || ""
         }
       }),
-      createdAt: new Date().toISOString()
+      createdAt: now
     };
 
     const token = generateToken(newUser);
-    await runInMemoryTransaction(["users", "restaurants"], () => {
+    const admins = listUsers().filter((entry) => entry.role === "admin");
+
+    await runInMemoryTransaction(["users", "restaurants", "notifications"], () => {
       if (newRestaurant) createRestaurant(newRestaurant);
       createUser(newUser);
+
+      if (role === "restaurant" || role === "rider") {
+        createNotification({
+          _id: createId(),
+          userId: newUser._id,
+          role: newUser.role,
+          type: "registration_submitted",
+          title: "Registration submitted successfully",
+          message:
+            role === "restaurant"
+              ? `Your restaurant "${newRestaurant.name}" registration has been submitted and is pending administrator approval.`
+              : "Your delivery rider registration has been submitted and is pending administrator approval.",
+          reason: null,
+          status: "pending",
+          relatedEntityId: role === "restaurant" ? restaurantId : newUser._id,
+          isRead: false,
+          createdAt: now,
+          updatedAt: now
+        });
+
+        for (const admin of admins) {
+          createNotification({
+            _id: createId(),
+            userId: admin._id,
+            role: "admin",
+            type: role === "restaurant" ? "pending_restaurant" : "pending_rider",
+            title: role === "restaurant" ? "New restaurant approval request" : "New rider approval request",
+            message:
+              role === "restaurant"
+                ? `${newRestaurant.name} (${newUser.name}) registered and awaits verification.`
+                : `${newUser.name} (${vehicleType} · ${vehicleNumber.trim()}) registered as a rider and awaits verification.`,
+            reason: null,
+            status: "pending",
+            relatedEntityId: role === "restaurant" ? restaurantId : newUser._id,
+            isRead: false,
+            createdAt: now,
+            updatedAt: now
+          });
+        }
+      }
     }, newUser);
 
     res.status(201).json({

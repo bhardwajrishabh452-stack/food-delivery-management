@@ -83,6 +83,31 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const adminLogin = async (email, password) => {
+    const res = await api.admin.login({ email, password });
+    if (res.success) {
+      setUser(res.data.user);
+      setRole(res.data.user.role);
+      setToken(res.data.token);
+      localStorage.setItem("fds_token", res.data.token);
+      localStorage.setItem("fds_active_role", res.data.user.role);
+      localStorage.setItem("fds_active_user_id", res.data.user._id);
+      return res.data.user;
+    }
+  };
+
+  const refreshUser = async () => {
+    const profile = await api.auth.getMe();
+    if (profile.success) {
+      setUser(profile.data);
+      setRole(profile.data.role);
+      localStorage.setItem("fds_active_role", profile.data.role);
+      localStorage.setItem("fds_active_user_id", profile.data._id);
+      return profile.data;
+    }
+    return null;
+  };
+
   const logout = () => {
     setUser(null);
     setToken(null);
@@ -101,6 +126,8 @@ export const AuthProvider = ({ children }) => {
         loading,
         register,
         login,
+        adminLogin,
+        refreshUser,
         logout,
         isAuthenticated: !!user
       }}
