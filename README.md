@@ -229,3 +229,4 @@ The backend currently hydrates its in-process repository cache from MongoDB or t
 ### AWS deployment
 
 The AWS deployment starter includes an ECS/Fargate API image and task definition, a GitHub Actions pipeline for ECR/ECS and S3/CloudFront, and CloudWatch alarm definitions. See the [AWS deployment guide](deploy/aws/README.md) for required AWS resources, OIDC configuration, secrets, and the current single-task scaling limitation. No AWS resources are provisioned until you configure an account and deployment variables.
+Email: admin@fds.com , YourStrongPassword123 Create By Rishabh Sharma
